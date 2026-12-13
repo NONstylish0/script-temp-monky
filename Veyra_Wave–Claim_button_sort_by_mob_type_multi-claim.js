@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Veyra Wave – Claim button, sort by mob type, multi-claim
 // @namespace    veyra-wave-claim
-// @version      1.0
+// @version      1.1
 // @description  Adds a Claim button on every dead mob (right after Loot), a sort/filter by mob type, and "Claim selected" for claiming many at once.
 // @match        https://veyragame.com/active_wave.php*
 // @grant        none
@@ -35,6 +35,7 @@
     .vc-row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;align-items:center}
     .vc-pick{display:flex;justify-content:center;align-items:center;gap:6px;margin:6px 0 0;font-size:13px;color:#cfd3ee;cursor:pointer}
     .vc-card-selected{outline:2px solid #34d058;outline-offset:-2px}
+    .monster-card.vc-typehide{display:none !important}
     #vcPanel{max-width:900px;margin:0 auto 18px;background:#1A1B25;border:1px solid #232437;border-radius:14px;
       box-shadow:0 8px 20px rgba(0,0,0,.6);padding:14px 16px;color:#e6e9ff;font-size:13px;display:flex;flex-direction:column;gap:10px}
     #vcPanel .vc-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -54,7 +55,15 @@
   const claimable = (c) => c.getAttribute('data-eligible') === '1' && !c.dataset.vcDone;
   const typeOf = (c) => (c.getAttribute('data-name') || '').trim();
   const prettyType = (n) => n.replace(/\b\w/g, (m) => m.toUpperCase());
-  const isShown = (c) => c.style.display !== 'none' && c.dataset.vcHidden !== '1';
+  // a card is "shown" if the page is showing it AND our type filter isn't hiding it
+  const isShown = (c) => getComputedStyle(c).display !== 'none' && c.dataset.vcHidden !== '1';
+  // true only when the page is in "Show unclaimed kills" mode (dead cards visible)
+  const unclaimedModeOn = () => deadCards().some((c) => getComputedStyle(c).display !== 'none');
+  function syncPanel() {
+    const on = unclaimedModeOn();
+    panel.style.display = on ? 'flex' : 'none';
+    return on;
+  }
 
   async function claimOne(monsterId) {
     const fd = new FormData();
@@ -198,9 +207,9 @@
     const cards = deadCards();
 
     cards.forEach((c) => {
-      const hide = type && typeOf(c) !== type;
+      const hide = !!type && typeOf(c) !== type;
       c.dataset.vcHidden = hide ? '1' : '0';
-      c.style.display = hide ? 'none' : '';
+      c.classList.toggle('vc-typehide', hide); // never touches the page's own display rule
     });
 
     const orig = new Map(cards.map((c, i) => [c, i]));
@@ -270,6 +279,7 @@
     if (!mountPanel()) return;
     deadCards().forEach(decorateCard);
     buildTypeOptions();
+    if (!syncPanel()) return; // not in "Show unclaimed kills" mode: keep the panel hidden
 
     $('#vcSort', panel).addEventListener('change', applySortFilter);
     $('#vcType', panel).addEventListener('change', applySortFilter);
