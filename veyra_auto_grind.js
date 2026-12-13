@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         event-spam (demonicscans)
 // @namespace    local.event-spam
-// @version      2.1
+// @version      2.2
 // @description  Auto join/attack bot for demonicscans.org active_wave.php
 // @match        https://demonicscans.org/active_wave.php*
 // @match        https://veyragame.com/active_wave.php*
@@ -30,7 +30,9 @@
     monsterTargets: [],
     attackDelay: 1700,
     scanDelay: 10000,
-    fontSize: 11
+    fontSize: 11,
+    targetMode: 'off',
+    targetValue: 10
   };
 
   const settings = Object.assign({}, DEFAULTS, GM_getValue('botSettings', {}));
@@ -46,7 +48,9 @@
     available: [],
     failStreak: 0,
     fighting: false,
-    stopRequested: false
+    stopRequested: false,
+    kills: 0,
+    totalDamage: 0
   };
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -84,6 +88,14 @@
     #es-panel label { display: flex; flex-direction: column; color: #666; margin-bottom: 4px; }
     #es-panel input, #es-panel select { font: inherit; border: 1px solid #e0e0e0; border-radius: 3px; padding: 2px; }
     #es-panel .es-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+    #es-panel.es-target-on label:has(#es-minHp),
+    #es-panel.es-target-on label:has(#es-maxHp),
+    #es-panel.es-target-on label:has(#es-slashDamage),
+    #es-panel.es-target-on label:has(#es-attackDelay),
+    #es-panel.es-target-on label:has(#es-scanDelay) { display: none; }
+    #es-panel:not(.es-target-on) label:has(#es-targetValue),
+    #es-panel:not(.es-target-on) .es-stats:has(#es-progress) { display: none; }
+    #es-panel .es-target-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
     #es-panel .es-dd { position: relative; margin: 4px 0; }
     #es-panel .es-dd-btn { display: block; width: 100%; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       padding: 3px 18px 3px 5px; background: #fff; color: #333; border: 1px solid #e0e0e0; border-radius: 3px; cursor: pointer; position: relative; }
@@ -134,6 +146,17 @@
           <option value="event=3&amp;wave=1">Event Wave 1</option>
         </select>
       </label>
+      <div class="es-target-row">
+        <label>Target
+          <select id="es-targetMode">
+            <option value="off">Off</option>
+            <option value="kills">Kill count</option>
+            <option value="damage">Total damage</option>
+          </select>
+        </label>
+        <label>Amount<input type="number" id="es-targetValue" min="1"></label>
+      </div>
+      <div class="es-stats"><span>Progress: <b id="es-progress">off</b></span></div>
       <div>Monsters:</div>
       <div class="es-dd" id="es-dd">
         <button type="button" class="es-dd-btn" id="es-dd-btn">Select Monsters</button>
@@ -188,11 +211,16 @@
       readPanelIntoSettings();
       updateMonsterLabel();
     });
-    ['es-userId', 'es-minHp', 'es-maxHp', 'es-slashDamage', 'es-targetDamage', 'es-attackDelay', 'es-scanDelay']
+    ['es-userId', 'es-targetValue', 'es-minHp', 'es-maxHp', 'es-slashDamage', 'es-targetDamage', 'es-attackDelay', 'es-scanDelay']
       .forEach(id => byId(id).addEventListener('change', readPanelIntoSettings));
     byId('es-start').addEventListener('click', () => (bot.running ? requestStop() : start()));
     byId('es-fs-plus').addEventListener('click', () => setFontSize((settings.fontSize || 11) + 1));
     byId('es-fs-minus').addEventListener('click', () => setFontSize((settings.fontSize || 11) - 1));
+    byId('es-targetMode').addEventListener('change', () => {
+      readPanelIntoSettings();
+      updateTargetView();
+      updateProgress();
+    });
     byId('es-dd-btn').addEventListener('click', e => {
       e.stopPropagation();
       byId('es-monsters').classList.toggle('es-show');
@@ -211,6 +239,9 @@
   function fillPanel() {
     byId('es-wave').value = settings.waveSetting;
     byId('es-userId').value = settings.userId || '';
+    byId('es-targetMode').value = settings.targetMode || 'off';
+    byId('es-targetValue').value = settings.targetValue || 10;
+    updateTargetView();
     byId('es-minHp').value = settings.minHp;
     byId('es-maxHp').value = settings.maxHp;
     byId('es-slashDamage').value = settings.slashDamage;
@@ -252,6 +283,8 @@
       return Number.isNaN(n) ? fallback : n;
     };
     settings.waveSetting = byId('es-wave').value;
+    settings.targetMode = byId('es-targetMode').value;
+    settings.targetValue = num('es-targetValue', 10);
     settings.userId = byId('es-userId').value.trim();
     if (settings.userId) bot.userId = settings.userId;
     settings.monsterTargets = [...document.querySelectorAll('#es-monsters input:checked')].map(cb => cb.value);
@@ -276,10 +309,29 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  function updateTargetView() {
+    byId('es-panel').classList.toggle('es-target-on', settings.targetMode !== 'off');
+  }
+
+  function updateProgress() {
+    const el = byId('es-progress');
+    if (!el) return;
+    if (settings.targetMode === 'kills') el.textContent = `${bot.kills}/${settings.targetValue} kills`;
+    else if (settings.targetMode === 'damage') el.textContent = `${bot.totalDamage}/${settings.targetValue} dmg`;
+    else el.textContent = 'off';
+  }
+
+  function targetReached() {
+    if (settings.targetMode === 'kills') return bot.kills >= settings.targetValue;
+    if (settings.targetMode === 'damage') return bot.totalDamage >= settings.targetValue;
+    return false;
+  }
+
   function updateStats() {
     byId('es-stamina').textContent = bot.stamina;
     byId('es-joined').textContent = bot.battlesJoined;
     byId('es-corpses').textContent = bot.corpses;
+    updateProgress();
   }
 
   function setButton(running) {
@@ -420,6 +472,7 @@
         bot.stamina = parseInt(result.stamina, 10);
         const me = (result.leaderboard || []).find(p => p.ID == bot.userId);
         if (me) {
+          bot.totalDamage += Math.max(0, me.DAMAGE_DEALT - bot.currentDamage);
           bot.currentDamage = me.DAMAGE_DEALT;
           log(`Dealt damage. Total: ${bot.currentDamage}`, 'attack');
           return bot.currentDamage > settings.targetDamage;
@@ -459,7 +512,17 @@
 
         await sleep(settings.attackDelay);
       }
-      log('Battle finished', 'success');
+      if (settings.targetMode === 'kills') {
+        if (bot.currentDamage >= settings.targetDamage) {
+          bot.kills++;
+          log(`Kill counted (${bot.currentDamage} dmg dealt)`, 'success');
+        } else {
+          log(`Monster died with only ${bot.currentDamage} dmg (minimum ${settings.targetDamage}), not counted`, 'warning');
+        }
+      } else {
+        log('Battle finished', 'success');
+      }
+      updateStats();
     } finally {
       bot.fighting = false;
     }
@@ -478,6 +541,7 @@
       if (monsterId) {
         await fight(monsterId);
         if (bot.stopRequested) return stop('Stopped after finishing the current monster');
+        if (targetReached()) return stop('Target reached, stopping');
         if (!bot.running) return;
         await refreshWave();
         bot.timer = setTimeout(tick, 0);
@@ -509,6 +573,8 @@
     bot.running = true;
     bot.failStreak = 0;
     bot.stopRequested = false;
+    bot.kills = 0;
+    bot.totalDamage = 0;
     setButton(true);
     byId('es-panel').classList.remove('es-open');
     log(`Started (HP ${settings.minHp}-${settings.maxHp}%, target ${settings.targetDamage}, monsters: ${settings.monsterTargets.join(', ')})`, 'success');
