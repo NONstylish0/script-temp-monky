@@ -1,0 +1,1 @@
+to use the scripts in this repo; just install the [tampermonkey](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo) extension and make new script and just paste the code given on the repo;
