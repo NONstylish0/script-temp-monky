@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         event-spam (demonicscans)
 // @namespace    local.event-spam
-// @version      2.2
+// @version      2.3
 // @description  Auto join/attack bot for demonicscans.org active_wave.php
 // @match        https://demonicscans.org/active_wave.php*
 // @match        https://veyragame.com/active_wave.php*
@@ -88,11 +88,6 @@
     #es-panel label { display: flex; flex-direction: column; color: #666; margin-bottom: 4px; }
     #es-panel input, #es-panel select { font: inherit; border: 1px solid #e0e0e0; border-radius: 3px; padding: 2px; }
     #es-panel .es-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
-    #es-panel.es-target-on label:has(#es-minHp),
-    #es-panel.es-target-on label:has(#es-maxHp),
-    #es-panel.es-target-on label:has(#es-slashDamage),
-    #es-panel.es-target-on label:has(#es-attackDelay),
-    #es-panel.es-target-on label:has(#es-scanDelay) { display: none; }
     #es-panel:not(.es-target-on) label:has(#es-targetValue),
     #es-panel:not(.es-target-on) .es-stats:has(#es-progress) { display: none; }
     #es-panel .es-target-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
