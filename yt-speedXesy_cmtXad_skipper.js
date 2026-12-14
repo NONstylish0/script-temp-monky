@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT Speed Buttons + Quick Comment
 // @namespace    yt-speed-quick-comment
-// @version      1.0
+// @version      1.1
 // @description  Speed preset buttons, custom speed box, and a one-click auto-comment button for YouTube
 // @match        https://www.youtube.com/*
 // @grant        GM_getValue
@@ -214,14 +214,14 @@
     statusEl = mk('div', {}, 'font-size:12px;min-height:14px;color:#aaa;');
     panel.appendChild(statusEl);
 
-    // small toggle button that lives in the YouTube header, left of the search bar
+    // floating ⚡ bubble: drag it anywhere, click it to open the panel
     toggleBtn = mk(
       'button',
-      { id: 'ytsq-toggle', textContent: '⚡', title: 'Speed & quick comment' },
-      'flex:none;align-self:center;width:34px;height:34px;min-width:34px;border-radius:50%;' +
-        'background:#cc0000;color:#fff;border:none;cursor:pointer;font-size:16px;margin-right:10px;'
+      { id: 'ytsq-toggle', textContent: '⚡', title: 'Speed & quick comment (drag me anywhere)' }
     );
+    setupDrag();
     toggleBtn.addEventListener('click', () => {
+      if (didDrag) { didDrag = false; return; } // this click was the end of a drag
       const open = panel.style.display === 'none';
       panel.style.display = open ? 'flex' : 'none';
       GM_setValue('open', open);
@@ -236,24 +236,94 @@
     attachToggle();
   }
 
-  async function attachToggle() {
-    const center = await waitFor(() => $('ytd-masthead #center'), 15000);
-    if (center) {
-      center.insertBefore(toggleBtn, center.firstChild);
-    } else {
-      // fallback if the header can't be found: fixed top-right
-      toggleBtn.style.cssText += ';position:fixed;top:12px;right:120px;z-index:99999;';
-      document.body.appendChild(toggleBtn);
-    }
+  // ---------- floating, draggable bubble ----------
+  const BUBBLE_SIZE = 40;
+  const PANEL_W = 240;
+
+  function clampBubble(x, y) {
+    const maxX = window.innerWidth - BUBBLE_SIZE - 4;
+    const maxY = window.innerHeight - BUBBLE_SIZE - 4;
+    return {
+      x: Math.max(4, Math.min(x, maxX)),
+      y: Math.max(4, Math.min(y, maxY)),
+    };
+  }
+
+  function setBubblePos(x, y) {
+    const p = clampBubble(x, y);
+    toggleBtn.style.left = p.x + 'px';
+    toggleBtn.style.top = p.y + 'px';
+    return p;
+  }
+
+  function attachToggle() {
+    // bubble always floats over the page, so it is never lost when YouTube redraws its header
+    toggleBtn.style.cssText =
+      'position:fixed;z-index:100000;width:' + BUBBLE_SIZE + 'px;height:' + BUBBLE_SIZE + 'px;' +
+      'border-radius:50%;background:#cc0000;color:#fff;border:2px solid #fff;cursor:grab;' +
+      'font-size:18px;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,.5);padding:0;' +
+      'display:flex;align-items:center;justify-content:center;user-select:none;touch-action:none;';
+    const saved = GM_getValue('bubblePos', null);
+    const start = saved || { x: window.innerWidth - 220, y: 10 };
+    setBubblePos(start.x, start.y);
+    document.body.appendChild(toggleBtn);
     placePanel();
+  }
+
+  // drag support: a small move drags, a click (no movement) opens the panel
+  let dragging = false, didDrag = false, dragOffX = 0, dragOffY = 0;
+
+  function setupDrag() {
+    toggleBtn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      didDrag = false;
+      const r = toggleBtn.getBoundingClientRect();
+      dragOffX = e.clientX - r.left;
+      dragOffY = e.clientY - r.top;
+      toggleBtn.setPointerCapture(e.pointerId);
+      toggleBtn.style.cursor = 'grabbing';
+    });
+
+    toggleBtn.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragOffX;
+      const dy = e.clientY - dragOffY;
+      const r = toggleBtn.getBoundingClientRect();
+      if (!didDrag && Math.hypot(dx - r.left, dy - r.top) < 5) return; // ignore tiny jitter
+      didDrag = true;
+      setBubblePos(dx, dy);
+      placePanel();
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      toggleBtn.style.cursor = 'grab';
+      try { toggleBtn.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (didDrag) {
+        const r = toggleBtn.getBoundingClientRect();
+        GM_setValue('bubblePos', { x: r.left, y: r.top });
+      }
+    };
+    toggleBtn.addEventListener('pointerup', endDrag);
+    toggleBtn.addEventListener('pointercancel', endDrag);
   }
 
   function placePanel() {
     if (!wrap || !toggleBtn || !toggleBtn.isConnected) return;
     const r = toggleBtn.getBoundingClientRect();
     if (!r.width) return;
-    wrap.style.top = r.bottom + 6 + 'px';
-    wrap.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 250)) + 'px';
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - PANEL_W - 8));
+    wrap.style.left = left + 'px';
+    // open downward normally; if the bubble is in the lower half, open upward so the panel stays on screen
+    if (r.top > window.innerHeight / 2) {
+      wrap.style.top = '';
+      wrap.style.bottom = window.innerHeight - r.top + 6 + 'px';
+    } else {
+      wrap.style.bottom = '';
+      wrap.style.top = r.bottom + 6 + 'px';
+    }
   }
 
   function updateVisibility() {
@@ -332,7 +402,14 @@
 
   // keep speed applied when a new video loads
   document.addEventListener('loadedmetadata', reapplySpeed, true);
-  window.addEventListener('resize', placePanel);
+  window.addEventListener('resize', () => {
+    if (toggleBtn && toggleBtn.isConnected) {
+      const r = toggleBtn.getBoundingClientRect();
+      setBubblePos(r.left, r.top);
+      GM_setValue('bubblePos', { x: parseFloat(toggleBtn.style.left), y: parseFloat(toggleBtn.style.top) });
+    }
+    placePanel();
+  });
   setInterval(skipAd, 500); // press "Skip ad" as soon as it appears
   setInterval(() => {
     reapplySpeed();
