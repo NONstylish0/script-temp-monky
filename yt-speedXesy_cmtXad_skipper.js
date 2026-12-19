@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT Speed Buttons + Quick Comment
 // @namespace    yt-speed-quick-comment
-// @version      1.1
+// @version      1.2
 // @description  Speed preset buttons, custom speed box, and a one-click auto-comment button for YouTube
 // @match        https://www.youtube.com/*
 // @grant        GM_getValue
@@ -340,9 +340,10 @@
       toastEl = mk(
         'div',
         {},
-        'position:fixed;bottom:90px;left:50%;transform:translateX(-50%);z-index:99999;' +
-          'background:rgba(0,0,0,.85);color:#fff;padding:8px 16px;border-radius:8px;' +
-          'font-size:16px;font-family:Roboto,Arial,sans-serif;pointer-events:none;'
+        'position:fixed;top:80px;left:50%;transform:translateX(-50%);z-index:99999;' +
+          'background:rgba(0,0,0,.55);color:#fff;padding:14px 30px;border-radius:14px;' +
+          'font-size:34px;font-weight:700;font-family:Roboto,Arial,sans-serif;pointer-events:none;' +
+          'text-shadow:0 2px 6px rgba(0,0,0,.6);white-space:nowrap;'
       );
       document.body.appendChild(toastEl);
     }
